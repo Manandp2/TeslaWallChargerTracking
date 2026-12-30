@@ -4,77 +4,92 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strconv"
+	"time"
 )
 
 type Vitals struct {
-	// Keep fields commented out if not used
-	//ContactorClosed     bool          `json:"contactor_closed"`
-	//VehicleConnected    bool          `json:"vehicle_connected"`
-	//SessionS            int           `json:"session_s"`
-	//GridV               float64       `json:"grid_v"`
-	//GridHz              float64       `json:"grid_hz"`
-	//VehicleCurrentA     float64       `json:"vehicle_current_a"`
-	//CurrentAA           float64       `json:"currentA_a"`
-	//CurrentBA           float64       `json:"currentB_a"`
-	//CurrentCA           float64       `json:"currentC_a"`
-	//CurrentNA           float64       `json:"currentN_a"`
-	//VoltageAV           float64       `json:"voltageA_v"`
-	//VoltageBV           float64       `json:"voltageB_v"`
-	//VoltageCV           float64       `json:"voltageC_v"`
-	//RelayCoilV          float64       `json:"relay_coil_v"`
-	//PcbaTempC           float64       `json:"pcba_temp_c"`
-	//HandleTempC         float64       `json:"handle_temp_c"`
-	//McuTempC            float64       `json:"mcu_temp_c"`
-	//UptimeS             int           `json:"uptime_s"`
-	//InputThermopileUv   int           `json:"input_thermopile_uv"`
-	//ProxV               float64       `json:"prox_v"`
-	//PilotHighV          float64       `json:"pilot_high_v"`
-	//PilotLowV           float64       `json:"pilot_low_v"`
 	SessionEnergyWh float64 `json:"session_energy_wh"`
-	//ConfigStatus        int           `json:"config_status"`
-	//EvseState           int           `json:"evse_state"`
-	//CurrentAlerts       []interface{} `json:"current_alerts"`
-	//EvseNotReadyReasons []int         `json:"evse_not_ready_reasons"`
 }
 
 type HourlyPrice struct {
 	MillisUTC string `json:"millisUTC"`
 	PriceStr  string `json:"price"`
-	Millis    int
-	Price     float64
 }
 
-func getHourlyPrice() (HourlyPrice, error) {
-	resp, err := http.Get("https://hourlypricing.comed.com/api?type=currenthouraverage")
+// getPreviousHourAverage fetches 5-minute intervals, averages them for the previous hour,
+// and returns the average price and the timestamp for the start of that hour.
+func getPreviousHourAverage() (float64, time.Time, error) {
+	now := time.Now()
+
+	// Truncate the hour
+	currentHourTop := time.Date(
+		now.Year(), now.Month(), now.Day(),
+		now.Hour(), 0, 0, 0, now.Location(),
+	)
+
+	// Go to the previous hour
+	startWindow := currentHourTop.Add(-1 * time.Hour)
+	endWindow := currentHourTop
+
+	fmt.Printf("Calculating average for window: %s to %s\n", startWindow.Format("15:04"), endWindow.Format("15:04"))
+
+	// Get the data
+	resp, err := http.Get("https://hourlypricing.comed.com/api?type=5minutefeed")
 	if err != nil {
-		return HourlyPrice{}, fmt.Errorf("http get error: %w", err)
+		return 0, startWindow, fmt.Errorf("http get error: %w", err)
 	}
 	defer func(Body io.ReadCloser) {
 		_ = Body.Close()
 	}(resp.Body)
 
-	var hourlyPrice []HourlyPrice
-	err = json.NewDecoder(resp.Body).Decode(&hourlyPrice)
+	var fiveMinutePrices []HourlyPrice
+	err = json.NewDecoder(resp.Body).Decode(&fiveMinutePrices)
 	if err != nil {
-		return HourlyPrice{}, fmt.Errorf("json decode error: %w", err)
-	} else if len(hourlyPrice) == 0 {
-		return HourlyPrice{}, fmt.Errorf("no data found in response")
+		return 0, startWindow, fmt.Errorf("json decode error: %w", err)
 	}
-	if hourlyPrice[0].Millis, err = strconv.Atoi(hourlyPrice[0].MillisUTC); err != nil {
-		return HourlyPrice{}, fmt.Errorf("error converting millis to int: %w", err)
+
+	// Calculate the previous hour average
+	totalPrice := 0.0
+	count := 0
+
+	for _, p := range fiveMinutePrices {
+		millis, err := strconv.ParseInt(p.MillisUTC, 10, 64)
+		if err != nil {
+			continue
+		}
+
+		// Convert API time to local time structure
+		dataTime := time.Unix(millis/1000, (millis%1000)*1000000)
+
+		// If time is in the window, use it
+		if (dataTime.Equal(startWindow) || dataTime.After(startWindow)) && dataTime.Before(endWindow) {
+			priceVal, err := strconv.ParseFloat(p.PriceStr, 64)
+			if err != nil {
+				continue
+			}
+
+			totalPrice += priceVal
+			count++
+		}
 	}
-	if hourlyPrice[0].Price, err = strconv.ParseFloat(hourlyPrice[0].PriceStr, 64); err != nil {
-		return HourlyPrice{}, fmt.Errorf("error converting price to float: %w", err)
+
+	if count == 0 {
+		return 0, startWindow, fmt.Errorf("no data points found for window %s", startWindow.Format("15:04"))
 	}
-	return hourlyPrice[0], nil
+
+	average := totalPrice / float64(count)
+	fmt.Printf("Average price for %s: %.2f cents (based on %d data points)\n",
+		startWindow.Format("3 PM"), average, count)
+
+	return average, startWindow, nil
 }
 
 func getVitals() (Vitals, error) {
-	resp, err := http.Get("http://192.168.50.229/api/1/vitals")
+	resp, err := http.Get("http://192.168.20.5/api/1/vitals")
 	if err != nil {
-		fmt.Printf("Error: %s\n", err)
 		return Vitals{}, fmt.Errorf("http get error: %w", err)
 	}
 	defer func(Body io.ReadCloser) {
@@ -84,25 +99,26 @@ func getVitals() (Vitals, error) {
 	var vitals Vitals
 	err = json.NewDecoder(resp.Body).Decode(&vitals)
 	if err != nil {
-		fmt.Printf("JSON decode error: %s\n", err)
 		return Vitals{}, fmt.Errorf("json decode error: %w", err)
 	}
 	return vitals, nil
 }
 
-// Assume that this will be called at the end of each hour
+// Assume that this will be called after the end of each hour (a call 3:10 PM is the price for 2:00PM)
 func main() {
 	vitals, err := getVitals()
 	if err != nil {
-		fmt.Printf("Error: %s\n", err)
+		log.Printf("Error getting vitals: %s\n", err)
 		return
 	}
 
-	price, err := getHourlyPrice()
+	// Calculate price for the previous hour (e.g. 2:00-3:00)
+	// Returns the price and the timestamp for 2:00 PM
+	avgPrice, priceTime, err := getPreviousHourAverage()
 	if err != nil {
-		fmt.Printf("Error: %s\n", err)
+		log.Printf("Error getting price: %s\n", err)
 		return
 	}
 
-	UpdateTimeScaleDb(&vitals, &price)
+	UpdateTimeScaleDb(&vitals, avgPrice, priceTime)
 }

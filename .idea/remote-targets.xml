@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="RemoteTargetsManager">
+    <option name="projectDefaultTargetUuid" value="db9491c7-0312-4ee9-b0a7-088920671821" />
+    <targets>
+      <target name="ridham@homeserver:22" type="ssh/sftp" uuid="db9491c7-0312-4ee9-b0a7-088920671821">
+        <config>
+          <option name="projectRootOnTarget" value="/home/ridham/TeslaWallChargerTracking" />
+          <option name="serverName" value="ridham@homeserver:22" />
+          <option name="useRsync" value="true" />
+        </config>
+        <ContributedStateBase type="GoLanguageRuntime">
+          <config>
+            <option name="compiledExecutablesVolume">
+              <VolumeState>
+                <option name="remotePath" value="/home/ridham/TeslaWallChargerTracking/bin" />
+              </VolumeState>
+            </option>
+            <option name="goRoot" value="/usr/local/go/bin/go" />
+            <option name="projectSourcesVolume">
+              <VolumeState>
+                <option name="remotePath" value="/home/ridham/TeslaWallChargerTracking/source" />
+              </VolumeState>
+            </option>
+          </config>
+        </ContributedStateBase>
+      </target>
+    </targets>
+  </component>
+</project>
