@@ -6,12 +6,13 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"os"
 	"strconv"
 	"time"
 )
 
 type Vitals struct {
-	SessionEnergyWh float64 `json:"session_energy_wh"`
+	SessionEnergyWh float64 `json:"energy_wh"`
 }
 
 type HourlyPrice struct {
@@ -88,7 +89,7 @@ func getPreviousHourAverage() (float64, time.Time, error) {
 }
 
 func getVitals() (Vitals, error) {
-	resp, err := http.Get("http://192.168.20.5/api/1/vitals")
+	resp, err := http.Get("http://192.168.20.5/api/1/lifetime")
 	if err != nil {
 		return Vitals{}, fmt.Errorf("http get error: %w", err)
 	}
@@ -104,21 +105,29 @@ func getVitals() (Vitals, error) {
 	return vitals, nil
 }
 
-// Assume that this will be called after the end of each hour (a call 3:10 PM is the price for 2:00PM)
 func main() {
-	vitals, err := getVitals()
-	if err != nil {
-		log.Printf("Error getting vitals: %s\n", err)
-		return
-	}
 
-	// Calculate price for the previous hour (e.g. 2:00-3:00)
-	// Returns the price and the timestamp for 2:00 PM
-	avgPrice, priceTime, err := getPreviousHourAverage()
-	if err != nil {
-		log.Printf("Error getting price: %s\n", err)
-		return
+	if len(os.Args) != 2 {
+		log.Fatal("usage: TeslaWallChargerTracking tesla|price")
 	}
-
-	UpdateTimeScaleDb(&vitals, avgPrice, priceTime)
+	switch os.Args[1] {
+	// should be called at the end of each hour (00:59) for tracking charging for that hour
+	case "tesla":
+		vitals, err := getVitals()
+		if err != nil {
+			log.Printf("Error getting vitals: %s\n", err)
+			return
+		}
+		RecordCharging(&vitals)
+	// should be called at the beginning of each hour (00:05) for tracking price for the previous hour
+	case "price":
+		price, hour, err := getPreviousHourAverage()
+		if err != nil {
+			log.Printf("Error getting price: %s\n", err)
+			return
+		}
+		RecordPrice(price, hour)
+	default:
+		log.Fatalf("unknown command %q", os.Args[1])
+	}
 }
