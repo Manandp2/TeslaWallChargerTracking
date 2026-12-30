@@ -24,7 +24,7 @@ func RecordCharging(vitals *Vitals) {
 	var prevWh float64
 	err = conn.QueryRow(ctx, "SELECT total_wh FROM charging_history ORDER BY time DESC LIMIT 1").Scan(&prevWh)
 
-	if errors.Is(pgx.ErrNoRows, err) {
+	if errors.Is(err, pgx.ErrNoRows) {
 		prevWh = vitals.SessionEnergyWh // First run, set a baseline
 	} else if err != nil {
 		fmt.Printf("SELECT Error: %s\n", err)
