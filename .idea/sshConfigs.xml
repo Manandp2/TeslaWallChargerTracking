@@ -2,8 +2,7 @@
 <project version="4">
   <component name="SshConfigs">
     <configs>
-      <sshConfig host="homeassistant" id="c89ad83f-6c0a-4e75-a31f-e13ea7f0028c" keyPath="$USER_HOME$/.ssh/homeserver" port="22" nameFormat="DESCRIPTIVE" username="akshar" useOpenSSHConfig="true" />
-      <sshConfig connectionConfig="{&quot;serverAliveInterval&quot;:300}" host="192.168.50.11" id="2fb13703-b2cb-40ea-8b28-4cb958071601" keyPath="$USER_HOME$/.ssh/homeserver" port="22" customName="ridham@homeserver:22" nameFormat="CUSTOM" username="ridham" useOpenSSHConfig="true">
+      <sshConfig authType="OPEN_SSH" connectionConfig="{&quot;serverAliveInterval&quot;:300}" host="homeserver" id="2fb13703-b2cb-40ea-8b28-4cb958071601" keyPath="$USER_HOME$/.ssh/homeserver" port="22" customName="ridham@homeserver:22" nameFormat="CUSTOM" sshBackendLibrary="SSH_OVER_EEL" username="ridham" useOpenSSHConfig="true">
         <option name="customName" value="ridham@homeserver:22" />
       </sshConfig>
     </configs>
