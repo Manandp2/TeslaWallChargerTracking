@@ -20,6 +20,28 @@ type HourlyPrice struct {
 	PriceStr  string `json:"price"`
 }
 
+// httpClient has a timeout so that an unresponsive server cannot hang the cron job
+var httpClient = &http.Client{Timeout: 30 * time.Second}
+
+// getJSON fetches url and decodes the JSON response into out. Any status other than 200 is an error.
+func getJSON(url string, out any) error {
+	resp, err := httpClient.Get(url)
+	if err != nil {
+		return fmt.Errorf("http get error: %w", err)
+	}
+	defer func(Body io.ReadCloser) {
+		_ = Body.Close()
+	}(resp.Body)
+
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("unexpected http status: %s", resp.Status)
+	}
+	if err = json.NewDecoder(resp.Body).Decode(out); err != nil {
+		return fmt.Errorf("json decode error: %w", err)
+	}
+	return nil
+}
+
 // getPreviousHourAverage fetches 5-minute intervals, averages them for the previous hour,
 // and returns the average price and the timestamp for the start of that hour.
 func getPreviousHourAverage() (float64, time.Time, error) {
@@ -38,18 +60,9 @@ func getPreviousHourAverage() (float64, time.Time, error) {
 	fmt.Printf("Calculating average for window: %s to %s\n", startWindow.Format("15:04"), endWindow.Format("15:04"))
 
 	// Get the data
-	resp, err := http.Get("https://hourlypricing.comed.com/api?type=5minutefeed")
-	if err != nil {
-		return 0, startWindow, fmt.Errorf("http get error: %w", err)
-	}
-	defer func(Body io.ReadCloser) {
-		_ = Body.Close()
-	}(resp.Body)
-
 	var fiveMinutePrices []HourlyPrice
-	err = json.NewDecoder(resp.Body).Decode(&fiveMinutePrices)
-	if err != nil {
-		return 0, startWindow, fmt.Errorf("json decode error: %w", err)
+	if err := getJSON("https://hourlypricing.comed.com/api?type=5minutefeed", &fiveMinutePrices); err != nil {
+		return 0, startWindow, err
 	}
 
 	// Calculate the previous hour average
@@ -89,18 +102,13 @@ func getPreviousHourAverage() (float64, time.Time, error) {
 }
 
 func getVitals() (Vitals, error) {
-	resp, err := http.Get("http://192.168.20.5/api/1/lifetime")
-	if err != nil {
-		return Vitals{}, fmt.Errorf("http get error: %w", err)
-	}
-	defer func(Body io.ReadCloser) {
-		_ = Body.Close()
-	}(resp.Body)
-
 	var vitals Vitals
-	err = json.NewDecoder(resp.Body).Decode(&vitals)
-	if err != nil {
-		return Vitals{}, fmt.Errorf("json decode error: %w", err)
+	if err := getJSON("http://192.168.20.5/api/1/lifetime", &vitals); err != nil {
+		return Vitals{}, err
+	}
+	// Saving a missing or zero lifetime total would make the next reading's difference enormous
+	if vitals.SessionEnergyWh <= 0 {
+		return Vitals{}, fmt.Errorf("invalid energy_wh: %v", vitals.SessionEnergyWh)
 	}
 	return vitals, nil
 }
